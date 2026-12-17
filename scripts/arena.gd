@@ -157,20 +157,55 @@ class Fighter:
 			create_mesh(BoxMesh.new(),dark,visual,Vector3(side*.35,2.67,.02),Vector3(.10,.23,.20))
 			create_mesh(BoxMesh.new(),accent,visual,Vector3(side*.405,2.67,.02),Vector3(.025,.15,.13))
 		if not teto:
-			var external := OS.get_executable_path().get_base_dir().path_join("miku_animated.glb")
-			if not FileAccess.file_exists(external): external = OS.get_executable_path().get_base_dir().path_join("miku.glb")
-			if FileAccess.file_exists(external):
+			var folder := OS.get_executable_path().get_base_dir()
+			var candidates: Array[String] = ["miku_animated.glb","miku_rigged.glb","miku.glb","hatsune miku 3d model.glb"]
+			for filename in DirAccess.get_files_at(folder):
+				if filename.to_lower().ends_with(".glb") and not candidates.has(filename):
+					candidates.append(filename)
+			var loaded := false
+			var report := "Miku model not found in "+folder
+			for filename in candidates:
+				var external := folder.path_join(filename)
+				if not FileAccess.file_exists(external): continue
 				var doc := GLTFDocument.new()
 				var state := GLTFState.new()
-				if doc.append_from_file(external,state)==OK:
-					var model := doc.generate_scene(state) as Node3D
-					if model != null:
-						for child in visual.get_children():
-							child.visible=false
-						visual.add_child(model)
-						model.scale=Vector3.ONE*3.0
-						model.rotation.y=PI
-						animator=find_anim(model)
+				var err := doc.append_from_file(external,state)
+				if err != OK:
+					report = filename+" import error "+str(err)
+					continue
+				var model := doc.generate_scene(state) as Node3D
+				if model == null:
+					report = filename+" could not generate scene"
+					continue
+				for child in visual.get_children():
+					child.visible=false
+				visual.add_child(model)
+				var bounds := AABB()
+				var found_mesh := false
+				for node in model.find_children("*","MeshInstance3D",true,false):
+					var mesh_node := node as MeshInstance3D
+					var box := mesh_node.global_transform * mesh_node.get_aabb()
+					bounds = bounds.merge(box) if found_mesh else box
+					found_mesh = true
+				if found_mesh and bounds.size.y > .001:
+					var factor := 3.0 / bounds.size.y
+					model.scale=Vector3.ONE*factor
+					model.position=-Vector3(bounds.get_center().x,bounds.position.y,bounds.get_center().z)*factor
+				model.rotation.y=PI
+				animator=find_anim(model)
+				loaded=true
+				report="Loaded "+filename+" | animations: "+str(animator != null)
+				break
+			var log := FileAccess.open(folder.path_join("miku-load.txt"),FileAccess.WRITE)
+			if log != null: log.store_string(report)
+			if not loaded:
+				for child in visual.get_children(): child.visible=false
+				var warning := Label3D.new()
+				warning.text="MIKU MODEL FAILED TO LOAD\nSee miku-load.txt"
+				warning.position=Vector3(0,2,0)
+				warning.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+				warning.font_size=48
+				visual.add_child(warning)
 		var ring := TorusMesh.new()
 		ring.inner_radius = .65
 		ring.outer_radius = .73
