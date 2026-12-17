@@ -249,7 +249,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		_show_menu()
 		return
-	if not match_running:return
+	if not match_running:
+		if event is InputEventKey and event.pressed and event.physical_keycode == KEY_R and is_instance_valid(player): _start_match(player.teto)
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
 			KEY_TAB: locked=not locked
@@ -270,8 +272,8 @@ func _attack(f: Fighter, victim: Fighter, typ: int) -> void:
 	if f.stun>0 or f.cooldown>0 or not match_running:return
 	if typ==2 and f.special_cd>0:return
 	if typ==3 and (f.meter<65 or f.ultimate_cd>0):return
-	var dmg := [6.0,12.0,19.0,38.0][typ]
-	var reach := [3.4,4.2,9.0,12.0][typ]
+	var dmg: float = [6.0,12.0,19.0,38.0][typ]
+	var reach: float = [3.4,4.2,9.0,12.0][typ]
 	f.cooldown=[.22,.49,.85,1.6][typ]
 	f.attack_timer=.32 if typ<2 else .75
 	if typ==2:f.special_cd=3.5
