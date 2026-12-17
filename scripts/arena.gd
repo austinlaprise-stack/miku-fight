@@ -34,6 +34,20 @@ class Fighter:
 	var combo := 0
 	var combo_timer := 0.0
 	var visual: Node3D
+	var animator: AnimationPlayer
+	var attack_kind := 0
+	func find_anim(n: Node) -> AnimationPlayer:
+		if n is AnimationPlayer: return n
+		for child in n.get_children():
+			var found := find_anim(child)
+			if found != null: return found
+		return null
+	func animate_clip(wanted: String) -> void:
+		if animator == null: return
+		for clip in animator.get_animation_list():
+			if String(clip).to_lower().contains(wanted):
+				if animator.current_animation != clip: animator.play(clip,.15)
+				return
 	var limbs: Array[Node3D] = []
 	var body_material: StandardMaterial3D
 	var hair_material: StandardMaterial3D
@@ -143,7 +157,8 @@ class Fighter:
 			create_mesh(BoxMesh.new(),dark,visual,Vector3(side*.35,2.67,.02),Vector3(.10,.23,.20))
 			create_mesh(BoxMesh.new(),accent,visual,Vector3(side*.405,2.67,.02),Vector3(.025,.15,.13))
 		if not teto:
-			var external := OS.get_executable_path().get_base_dir().path_join("miku.glb")
+			var external := OS.get_executable_path().get_base_dir().path_join("miku_animated.glb")
+			if not FileAccess.file_exists(external): external = OS.get_executable_path().get_base_dir().path_join("miku.glb")
 			if FileAccess.file_exists(external):
 				var doc := GLTFDocument.new()
 				var state := GLTFState.new()
@@ -155,6 +170,7 @@ class Fighter:
 						visual.add_child(model)
 						model.scale=Vector3.ONE*3.0
 						model.rotation.y=PI
+						animator=find_anim(model)
 		var ring := TorusMesh.new()
 		ring.inner_radius = .65
 		ring.outer_radius = .73
@@ -338,6 +354,7 @@ func _attack(f: Fighter, victim: Fighter, typ: int) -> void:
 	var dmg: float = ([8.0,16.0,25.0,42.0] if f.teto else [5.0,10.0,17.0,36.0])[typ]
 	var reach: float = ([3.4,4.5,8.0,10.0] if f.teto else [4.0,6.0,18.0,23.0])[typ]
 	f.cooldown=[.22,.49,.85,1.6][typ]
+	f.attack_kind=typ
 	f.attack_timer=.32 if typ<2 else .75
 	if typ==1: f.attack_timer=.48
 	if typ==2:
@@ -453,6 +470,15 @@ func _fighter_update(f: Fighter,dt:float,is_player:bool)->void:
 	if locked or not is_player:
 		var angle:=atan2(-dir.x,-dir.z)
 		f.rotation.y=lerp_angle(f.rotation.y,angle,minf(1,dt*12))
+	if f.animator != null:
+		if f.hp<=0: f.animate_clip("damage")
+		elif f.stun>0: f.animate_clip("damage")
+		elif f.attack_timer>0: f.animate_clip(["punch","kick","special","ultimate"][f.attack_kind])
+		elif f.guarding: f.animate_clip("block")
+		elif f.dash_time>0: f.animate_clip("dodge")
+		elif f.position.y>.1: f.animate_clip("jump")
+		elif moving: f.animate_clip("run")
+		else: f.animate_clip("idle")
 	var phase:=game_time*13
 	var walk_scale:=1.0 if moving and f.position.y<.1 else .15
 	if f.limbs.size()>=6:
