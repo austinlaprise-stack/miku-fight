@@ -1,0 +1,26 @@
+name: Windows Build
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    container:
+      image: barichello/godot-ci:4.4.1
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Prepare export
+        run: mkdir -p build
+      - name: Import Godot project
+        run: godot --headless --editor --path . --quit
+      - name: Export Windows executable
+        run: godot --headless --path . --export-release "Windows Desktop" build/VocalClash.exe
+      - name: Upload executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: VocalClash-Windows
+          path: build/VocalClash.exe
+          if-no-files-found: error
