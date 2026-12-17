@@ -13,9 +13,25 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
       - name: Prepare export
-        run: mkdir -p build
+        run: |
+          mkdir -p build "$HOME/.local/share/godot/export_templates"
+          if [ ! -f "$HOME/.local/share/godot/export_templates/4.4.1.stable/windows_release_x86_64.exe" ]; then
+            if [ -d /root/.local/share/godot/export_templates/4.4.1.stable ]; then
+              cp -r /root/.local/share/godot/export_templates/4.4.1.stable "$HOME/.local/share/godot/export_templates/"
+            else
+              curl -fL --retry 3 https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_export_templates.tpz -o /tmp/templates.zip
+              unzip -q /tmp/templates.zip -d /tmp/godot-templates
+              mv /tmp/godot-templates/templates "$HOME/.local/share/godot/export_templates/4.4.1.stable"
+            fi
+          fi
       - name: Import Godot project
-        run: godot --headless --editor --path . --quit
+        run: |
+          godot --headless --editor --path . --quit > import.log 2>&1
+          cat import.log
+          if grep -q 'SCRIPT ERROR' import.log; then exit 1; fi
+          godot --headless --path . --quit-after 10 > smoke.log 2>&1
+          cat smoke.log
+          if grep -q 'SCRIPT ERROR' smoke.log; then exit 1; fi
       - name: Export Windows executable
         run: godot --headless --path . --export-release "Windows Desktop" build/VocalClash.exe
       - name: Upload executable
