@@ -3,7 +3,7 @@ extends Node3D
 # Vocal Clash: native Windows arena-fighter prototype.
 # Everything is assembled from Godot primitives, so no external character assets are needed.
 
-const ARENA_SIZE := 23.0
+const ARENA_SIZE := 38.0
 var player: Fighter
 var opponent: Fighter
 var camera: Camera3D
@@ -138,6 +138,10 @@ func _make_environment() -> void:
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("a6b8ff")
 	env.ambient_light_energy = .65
+	env.glow_enabled = true
+	env.glow_bloom = .12
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.ssao_enabled = true
 	world.environment = env
 	add_child(world)
 	var sun := DirectionalLight3D.new()
@@ -149,14 +153,20 @@ func _make_environment() -> void:
 	for i in range(-20,21,4):
 		_box(Vector3(i,.012,0),Vector3(.08,.025,ARENA_SIZE*2),Color("465279"),true)
 		_box(Vector3(0,.015,i),Vector3(ARENA_SIZE*2,.025,.08),Color("465279"),true)
-	for i in range(14):
-		var angle := TAU*i/14.0
-		var x := cos(angle)*30.0
-		var z := sin(angle)*30.0
+	for i in range(24):
+		var angle := TAU*i/24.0
+		var x := cos(angle)*47.0
+		var z := sin(angle)*47.0
 		var h := 9.0+float((i*17)%16)
 		_box(Vector3(x,h*.5,z),Vector3(3.8,h,4.7),Color("171f3c"))
 		for floor_n in range(1,int(h),3):
 			_box(Vector3(x,h*.0+float(floor_n),z-2.37),Vector3(2,.18,.05),Color("3ed8ec") if i%2==0 else Color("e95491"),true)
+	for i in range(16):
+		var a := TAU*float(i)/16.0
+		var p := Vector3(cos(a)*32.0,0,sin(a)*32.0)
+		_box(p+Vector3(0,.5,0),Vector3(4,1,4),Color("414d65"))
+		_box(p+Vector3(0,3,0),Vector3(.24,5,.24),Color("263344"))
+		_box(p+Vector3(0,5.5,0),Vector3(2,.18,.6),Color("8deaff"),true)
 	for i in range(4):
 		var beam := OmniLight3D.new()
 		beam.position=Vector3((-1 if i%2==0 else 1)*11,8,(-1 if i/2<1 else 1)*11)
@@ -272,11 +282,18 @@ func _attack(f: Fighter, victim: Fighter, typ: int) -> void:
 	if f.stun>0 or f.cooldown>0 or not match_running:return
 	if typ==2 and f.special_cd>0:return
 	if typ==3 and (f.meter<65 or f.ultimate_cd>0):return
-	var dmg: float = [6.0,12.0,19.0,38.0][typ]
-	var reach: float = [3.4,4.2,9.0,12.0][typ]
+	var dmg: float = ([8.0,16.0,25.0,42.0] if f.teto else [5.0,10.0,17.0,36.0])[typ]
+	var reach: float = ([3.4,4.5,8.0,10.0] if f.teto else [4.0,6.0,18.0,23.0])[typ]
 	f.cooldown=[.22,.49,.85,1.6][typ]
 	f.attack_timer=.32 if typ<2 else .75
-	if typ==2:f.special_cd=3.5
+	if typ==1: f.attack_timer=.48
+	if typ==2:
+		f.special_cd=3.5
+		message.text="CRIMSON DRILL" if f.teto else "SONIC PULSE"
+		if f.teto:
+			var rush := (victim.position-f.position)
+			rush.y=0
+			f.position += rush.normalized()*minf(5.0,maxf(0.0,rush.length()-2.0))
 	if typ==3:
 		f.ultimate_cd=6
 		f.meter-=65
@@ -383,7 +400,9 @@ func _fighter_update(f: Fighter,dt:float,is_player:bool)->void:
 	var phase:=game_time*13
 	var walk_scale:=1.0 if moving and f.position.y<.1 else .15
 	if f.limbs.size()>=6:
-		f.limbs[0].rotation.x=sin(phase)*.52*walk_scale-f.attack_timer*.8
+		f.limbs[0].rotation.x=sin(phase)*.52*walk_scale-f.attack_timer*2.8
+		f.limbs[0].rotation.z=sin(f.attack_timer*8.0)*.9
+		f.limbs[3].rotation.z=-sin(f.attack_timer*6.0)*.7
 		f.limbs[3].rotation.x=-sin(phase)*.52*walk_scale-f.attack_timer*.8
 		f.limbs[1].rotation.x=-sin(phase)*.7*walk_scale
 		f.limbs[4].rotation.x=sin(phase)*.7*walk_scale
