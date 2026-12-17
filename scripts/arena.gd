@@ -388,10 +388,10 @@ func _attack(f: Fighter, victim: Fighter, typ: int) -> void:
 	if typ==3 and (f.meter<65 or f.ultimate_cd>0):return
 	var dmg: float = ([8.0,16.0,25.0,42.0] if f.teto else [5.0,10.0,17.0,36.0])[typ]
 	var reach: float = ([3.4,4.5,8.0,10.0] if f.teto else [4.0,6.0,18.0,23.0])[typ]
-	f.cooldown=[.22,.49,.85,1.6][typ]
+	f.cooldown=[.45,.72,1.15,1.8][typ]
 	f.attack_kind=typ
-	f.attack_timer=.32 if typ<2 else .75
-	if typ==1: f.attack_timer=.48
+	f.attack_timer=[.45,.72,1.15,1.8][typ]
+	
 	if typ==2:
 		f.special_cd=3.5
 		message.text="CRIMSON DRILL" if f.teto else "SONIC PULSE"
@@ -404,7 +404,13 @@ func _attack(f: Fighter, victim: Fighter, typ: int) -> void:
 		f.meter-=65
 		message.text="CRIMSON OVERDRIVE!" if f.teto else "INFINITE SYMPHONY!"
 	var color:=Color("ff5379") if f.teto else Color("29f5ef")
+	var forward := (victim.position-f.position).normalized()
+	if typ<2:
+		_attack_ring(f.position+Vector3(0,1.4,0)+forward*1.5,color,1.8 if typ==0 else 3.2,.28,Vector3(PI/2,0,0))
+		f.position+=forward*minf(1.2,maxf(0.0,f.position.distance_to(victim.position)-2.2))
 	if typ==2:
+		for i in range(5):
+			_attack_ring(f.position+forward*float(i)*2.5+Vector3(0,1.5,0),color,2.5,.55+float(i)*.08,Vector3(PI/2,0,0))
 		_burst(f.position+Vector3(0,1.2,0),color,32)
 		for n in range(9):
 			var point := f.position.lerp(victim.position,float(n)/9.0)+Vector3(0,1.5,0)
@@ -412,6 +418,8 @@ func _attack(f: Fighter, victim: Fighter, typ: int) -> void:
 	if typ==3:
 		_burst(victim.position+Vector3(0,1.2,0),color,50)
 		screen_shake=.6
+		for i in range(7):
+			_attack_ring(victim.position+Vector3(0,.2+float(i)*.55,0),color,4.0+float(i)*.7,.8+float(i)*.12,Vector3.ZERO)
 	var dist:=f.position.distance_to(victim.position)
 	var facing: Vector3=(victim.position-f.position).normalized()
 	var angle:=(-f.global_transform.basis.z).dot(facing)
@@ -431,6 +439,29 @@ func _attack(f: Fighter, victim: Fighter, typ: int) -> void:
 			message.text=("MIKU" if f.teto==false else "TETO")+" WINS!  PRESS R TO RESTART"
 	else:
 		_burst(f.position+Vector3(0,1.6,0)+facing*2,color,5)
+
+func _attack_ring(origin: Vector3, color: Color, radius: float, duration: float, tilt: Vector3) -> void:
+	var node := MeshInstance3D.new()
+	var mesh := TorusMesh.new()
+	mesh.inner_radius=.86
+	mesh.outer_radius=1.0
+	node.mesh=mesh
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color=Color(color.r,color.g,color.b,.85)
+	mat.emission_enabled=true
+	mat.emission=color
+	mat.emission_energy_multiplier=4.0
+	node.material_override=mat
+	add_child(node)
+	node.position=origin
+	node.rotation=tilt
+	node.scale=Vector3.ONE*.15
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(node,"scale",Vector3.ONE*radius,duration).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+	tw.tween_property(mat,"albedo_color",Color(color.r,color.g,color.b,0),duration)
+	tw.chain().tween_callback(node.queue_free)
 
 func _burst(origin: Vector3, color: Color, count: int) -> void:
 	for j in range(count):
@@ -506,10 +537,10 @@ func _fighter_update(f: Fighter,dt:float,is_player:bool)->void:
 		var angle:=atan2(-dir.x,-dir.z)
 		f.rotation.y=lerp_angle(f.rotation.y,angle,minf(1,dt*12))
 	if f.animator != null:
-		if f.hp<=0: f.animate_clip("damage")
-		elif f.stun>0: f.animate_clip("damage")
+		if f.hp<=0: f.animate_clip("hit")
+		elif f.stun>0: f.animate_clip("hit")
 		elif f.attack_timer>0: f.animate_clip(["punch","kick","special","ultimate"][f.attack_kind])
-		elif f.guarding: f.animate_clip("block")
+		elif f.guarding: f.animate_clip("guard")
 		elif f.dash_time>0: f.animate_clip("dodge")
 		elif f.position.y>.1: f.animate_clip("jump")
 		elif moving: f.animate_clip("run")
@@ -541,7 +572,9 @@ func _process(dt:float)->void:
 			away=(away+Vector3(-.55,0,.8)).normalized()
 		else:
 			away=Vector3(0,0,1)
-		var destination:=focus+away*6.5+Vector3(0,2.5,0)
+		var cinematic := player.attack_timer>0 and player.attack_kind==3
+		var destination:=focus+away*(4.5 if cinematic else 6.5)+Vector3(0,1.4 if cinematic else 2.5,0)
+		camera.fov=lerpf(camera.fov,48.0 if cinematic else 70.0,minf(1.0,dt*5))
 		camera.position=camera.position.lerp(destination,minf(1,dt*5))
 		if screen_shake>0:camera.position+=Vector3(randf_range(-1,1),randf_range(-1,1),randf_range(-1,1))*screen_shake*.4
 		camera.look_at(focus.lerp(opponent.position+Vector3(0,1.5,0),.16))
