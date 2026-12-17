@@ -142,6 +142,19 @@ class Fighter:
 		for side in [-1.0,1.0]:
 			create_mesh(BoxMesh.new(),dark,visual,Vector3(side*.35,2.67,.02),Vector3(.10,.23,.20))
 			create_mesh(BoxMesh.new(),accent,visual,Vector3(side*.405,2.67,.02),Vector3(.025,.15,.13))
+		if not teto:
+			var external := OS.get_executable_path().get_base_dir().path_join("miku.glb")
+			if FileAccess.file_exists(external):
+				var doc := GLTFDocument.new()
+				var state := GLTFState.new()
+				if doc.append_from_file(external,state)==OK:
+					var model := doc.generate_scene(state) as Node3D
+					if model != null:
+						for child in visual.get_children():
+							child.visible=false
+						visual.add_child(model)
+						model.scale=Vector3.ONE*3.0
+						model.rotation.y=PI
 		var ring := TorusMesh.new()
 		ring.inner_radius = .65
 		ring.outer_radius = .73
