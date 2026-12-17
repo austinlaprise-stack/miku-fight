@@ -1,0 +1,421 @@
+extends Node3D
+
+# Vocal Clash: native Windows arena-fighter prototype.
+# Everything is assembled from Godot primitives, so no external character assets are needed.
+
+const ARENA_SIZE := 23.0
+var player: Fighter
+var opponent: Fighter
+var camera: Camera3D
+var ui: Label
+var message: Label
+var menu: Control
+var match_running := false
+var game_time := 0.0
+var screen_shake := 0.0
+var pulse: Array[Dictionary] = []
+var effects: Array[Dictionary] = []
+var locked := true
+
+class Fighter:
+	extends Node3D
+	var teto := false
+	var hp := 100.0
+	var meter := 0.0
+	var cooldown := 0.0
+	var special_cd := 0.0
+	var ultimate_cd := 0.0
+	var velocity := Vector3.ZERO
+	var jump_speed := 0.0
+	var attack_timer := 0.0
+	var stun := 0.0
+	var dash_time := 0.0
+	var guarding := false
+	var combo := 0
+	var combo_timer := 0.0
+	var visual: Node3D
+	var limbs: Array[Node3D] = []
+	var body_material: StandardMaterial3D
+	var hair_material: StandardMaterial3D
+
+	func create_mesh(mesh: Mesh, material: Material, parent: Node3D, pos: Vector3, scale3: Vector3) -> MeshInstance3D:
+		var m := MeshInstance3D.new()
+		m.mesh = mesh
+		m.material_override = material
+		m.position = pos
+		m.scale = scale3
+		parent.add_child(m)
+		return m
+
+	func mat(color: Color, emissive := false) -> StandardMaterial3D:
+		var m := StandardMaterial3D.new()
+		m.albedo_color = color
+		m.metallic = 0.08
+		m.roughness = 0.36
+		if emissive:
+			m.emission_enabled = true
+			m.emission = color
+			m.emission_energy_multiplier = 2.0
+		return m
+
+	func build(is_teto: bool) -> void:
+		teto = is_teto
+		visual = Node3D.new()
+		add_child(visual)
+		body_material = mat(Color("d74468") if teto else Color("33394a"))
+		hair_material = mat(Color("ff5477") if teto else Color("28e7d9"))
+		var skin := mat(Color("ffd6c4"))
+		var accent := mat(Color("ffcc53") if teto else Color("32ecf4"), true)
+		var dark := mat(Color("171e33"))
+		var white := mat(Color("e9f0f7"))
+		create_mesh(CapsuleMesh.new(), body_material, visual, Vector3(0,1.65,0), Vector3(.58,.78,.36))
+		create_mesh(SphereMesh.new(), skin, visual, Vector3(0,2.62,0), Vector3(.39,.46,.37))
+		create_mesh(CylinderMesh.new(), dark, visual, Vector3(0,1.25,0), Vector3(.43,.13,.43))
+		create_mesh(BoxMesh.new(), accent, visual, Vector3(0,1.74,-.36), Vector3(.56,.11,.05))
+		var skirt := CylinderMesh.new()
+		skirt.top_radius = .31
+		skirt.bottom_radius = .68
+		skirt.height = .45
+		create_mesh(skirt, body_material, visual, Vector3(0,1.08,0), Vector3.ONE)
+		for side in [-1.0,1.0]:
+			var arm := Node3D.new()
+			arm.position = Vector3(.43*side,2.08,0)
+			visual.add_child(arm)
+			create_mesh(CapsuleMesh.new(), body_material, arm, Vector3(.09*side,-.43,0), Vector3(.18,.54,.19))
+			create_mesh(SphereMesh.new(), skin, arm, Vector3(.16*side,-.91,0), Vector3(.16,.16,.16))
+			limbs.append(arm)
+			var leg := Node3D.new()
+			leg.position = Vector3(.24*side,.95,0)
+			visual.add_child(leg)
+			create_mesh(CapsuleMesh.new(), dark, leg, Vector3(0,-.43,0), Vector3(.20,.53,.20))
+			create_mesh(BoxMesh.new(), accent, leg, Vector3(0,-.85,-.16),Vector3(.26,.17,.44))
+			limbs.append(leg)
+			var pony := Node3D.new()
+			pony.position = Vector3(.37*side,2.77,.06)
+			visual.add_child(pony)
+			if teto:
+				for j in range(3):
+					create_mesh(CylinderMesh.new(), hair_material, pony, Vector3(.11*side,-.18-j*.22,0), Vector3(.19,.27,.19))
+			else:
+				create_mesh(CapsuleMesh.new(), hair_material, pony, Vector3(.12*side,-.46,0), Vector3(.24,.73,.24))
+			limbs.append(pony)
+		create_mesh(SphereMesh.new(), hair_material, visual, Vector3(0,2.87,.02), Vector3(.41,.24,.4))
+		for x in [-.15,.15]:
+			create_mesh(SphereMesh.new(), dark, visual, Vector3(x,2.62,-.348), Vector3(.055,.09,.025))
+		var ring := TorusMesh.new()
+		ring.inner_radius = .65
+		ring.outer_radius = .73
+		create_mesh(ring, accent, self, Vector3(0,.045,0), Vector3.ONE)
+
+func _ready() -> void:
+	_make_environment()
+	_make_camera()
+	_make_ui()
+	_show_menu()
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+func _box(pos: Vector3, size: Vector3, color: Color, glowing := false) -> void:
+	var mesh := MeshInstance3D.new()
+	var b := BoxMesh.new()
+	b.size = size
+	mesh.mesh = b
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.roughness = .55
+	if glowing:
+		m.emission_enabled = true
+		m.emission = color
+		m.emission_energy_multiplier = 2.5
+	mesh.material_override = m
+	mesh.position = pos
+	add_child(mesh)
+
+func _make_environment() -> void:
+	var world := WorldEnvironment.new()
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color("10122b")
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color("a6b8ff")
+	env.ambient_light_energy = .65
+	world.environment = env
+	add_child(world)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-50,-35,0)
+	sun.light_energy = 1.6
+	sun.shadow_enabled = true
+	add_child(sun)
+	_box(Vector3(0,-.35,0),Vector3(ARENA_SIZE*2,.7,ARENA_SIZE*2),Color("272b53"))
+	for i in range(-20,21,4):
+		_box(Vector3(i,.012,0),Vector3(.08,.025,ARENA_SIZE*2),Color("465279"),true)
+		_box(Vector3(0,.015,i),Vector3(ARENA_SIZE*2,.025,.08),Color("465279"),true)
+	for i in range(14):
+		var angle := TAU*i/14.0
+		var x := cos(angle)*30.0
+		var z := sin(angle)*30.0
+		var h := 9.0+float((i*17)%16)
+		_box(Vector3(x,h*.5,z),Vector3(3.8,h,4.7),Color("171f3c"))
+		for floor_n in range(1,int(h),3):
+			_box(Vector3(x,h*.0+float(floor_n),z-2.37),Vector3(2,.18,.05),Color("3ed8ec") if i%2==0 else Color("e95491"),true)
+	for i in range(4):
+		var beam := OmniLight3D.new()
+		beam.position=Vector3((-1 if i%2==0 else 1)*11,8,(-1 if i/2<1 else 1)*11)
+		beam.light_color=Color("46f0f4") if i%2==0 else Color("ff4a7c")
+		beam.light_energy=1.7
+		beam.omni_range=24
+		add_child(beam)
+
+func _make_camera() -> void:
+	camera = Camera3D.new()
+	camera.current=true
+	camera.fov=63
+	add_child(camera)
+
+func _make_ui() -> void:
+	var canvas := CanvasLayer.new()
+	add_child(canvas)
+	ui=Label.new()
+	ui.position=Vector2(24,20)
+	ui.add_theme_font_size_override("font_size",22)
+	canvas.add_child(ui)
+	message=Label.new()
+	message.position=Vector2(420,90)
+	message.add_theme_font_size_override("font_size",32)
+	message.add_theme_color_override("font_color",Color("ffe36b"))
+	canvas.add_child(message)
+	menu=Control.new()
+	menu.set_anchors_preset(Control.PRESET_FULL_RECT)
+	canvas.add_child(menu)
+	var shade:=ColorRect.new()
+	shade.color=Color(0.025,.025,.08,.87)
+	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	menu.add_child(shade)
+	var panel:=VBoxContainer.new()
+	panel.position=Vector2(200,155)
+	panel.custom_minimum_size=Vector2(620,350)
+	menu.add_child(panel)
+	var title:=Label.new()
+	title.text="VOCAL CLASH"
+	title.add_theme_font_size_override("font_size",58)
+	title.add_theme_color_override("font_color",Color("46f5ed"))
+	panel.add_child(title)
+	var subtitle:=Label.new()
+	subtitle.text="3D ARENA BATTLE  |  NATIVE PC PROTOTYPE"
+	subtitle.add_theme_font_size_override("font_size",18)
+	panel.add_child(subtitle)
+	var b1:=Button.new()
+	b1.text="PLAY AS MIKU  (VS TETO AI)"
+	b1.custom_minimum_size=Vector2(530,62)
+	b1.pressed.connect(func(): _start_match(false))
+	panel.add_child(b1)
+	var b2:=Button.new()
+	b2.text="PLAY AS TETO  (VS MIKU AI)"
+	b2.custom_minimum_size=Vector2(530,62)
+	b2.pressed.connect(func(): _start_match(true))
+	panel.add_child(b2)
+	var help:=Label.new()
+	help.text="WASD move | J light | K heavy | L special | U ultimate\nShift dash | Space jump | I block | Tab lock | R restart"
+	panel.add_child(help)
+
+func _show_menu() -> void:
+	menu.visible=true
+	ui.visible=false
+	message.visible=false
+	match_running=false
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+func _start_match(as_teto: bool) -> void:
+	if is_instance_valid(player): player.queue_free()
+	if is_instance_valid(opponent): opponent.queue_free()
+	player=Fighter.new()
+	player.build(as_teto)
+	player.position=Vector3(-6,0,0)
+	add_child(player)
+	opponent=Fighter.new()
+	opponent.build(not as_teto)
+	opponent.position=Vector3(6,0,0)
+	add_child(opponent)
+	player.rotation.y=-PI/2.0
+	opponent.rotation.y=PI/2.0
+	menu.visible=false
+	ui.visible=true
+	message.visible=true
+	message.text=""
+	match_running=true
+	game_time=0
+	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel"):
+		_show_menu()
+		return
+	if not match_running:return
+	if event is InputEventKey and event.pressed and not event.echo:
+		match event.physical_keycode:
+			KEY_TAB: locked=not locked
+			KEY_J: _attack(player,opponent,0)
+			KEY_K: _attack(player,opponent,1)
+			KEY_L: _attack(player,opponent,2)
+			KEY_U: _attack(player,opponent,3)
+			KEY_R: _start_match(player.teto)
+			KEY_SHIFT: _dash(player)
+
+func _dash(f: Fighter) -> void:
+	if f.dash_time>0 or f.stun>0:return
+	f.dash_time=.18
+	f.velocity=(f.global_transform.basis.z*-1.0).normalized()*23.0
+	_burst(f.position+Vector3(0,1.2,0), Color("ff5279") if f.teto else Color("4ffcef"), 9)
+
+func _attack(f: Fighter, victim: Fighter, typ: int) -> void:
+	if f.stun>0 or f.cooldown>0 or not match_running:return
+	if typ==2 and f.special_cd>0:return
+	if typ==3 and (f.meter<65 or f.ultimate_cd>0):return
+	var dmg := [6.0,12.0,19.0,38.0][typ]
+	var reach := [3.4,4.2,9.0,12.0][typ]
+	f.cooldown=[.22,.49,.85,1.6][typ]
+	f.attack_timer=.32 if typ<2 else .75
+	if typ==2:f.special_cd=3.5
+	if typ==3:
+		f.ultimate_cd=6
+		f.meter-=65
+		message.text="CRIMSON OVERDRIVE!" if f.teto else "INFINITE SYMPHONY!"
+	var color:=Color("ff5379") if f.teto else Color("29f5ef")
+	if typ==2:
+		_burst(f.position+Vector3(0,1.2,0),color,18)
+	if typ==3:
+		_burst(victim.position+Vector3(0,1.2,0),color,50)
+		screen_shake=.6
+	var dist:=f.position.distance_to(victim.position)
+	var facing: Vector3=(victim.position-f.position).normalized()
+	var angle:=(-f.global_transform.basis.z).dot(facing)
+	if dist<reach and (typ>=2 or angle>-.1):
+		var reduction:=.22 if victim.guarding else 1.0
+		var applied:=dmg*reduction
+		victim.hp=maxf(0,victim.hp-applied)
+		victim.stun=.12 if victim.guarding else [.15,.4,.5,1.1][typ]
+		victim.velocity=facing*([3.0,7.0,12.0,19.0][typ])
+		f.meter=minf(100.0,f.meter+applied*.9+2)
+		f.combo+=1
+		f.combo_timer=2.0
+		_burst(victim.position+Vector3(0,1.5,0),color,10+typ*7)
+		screen_shake=maxf(screen_shake,.1+typ*.12)
+		if victim.hp<=0:
+			match_running=false
+			message.text=("MIKU" if f.teto==false else "TETO")+" WINS!  PRESS R TO RESTART"
+	else:
+		_burst(f.position+Vector3(0,1.6,0)+facing*2,color,5)
+
+func _burst(origin: Vector3, color: Color, count: int) -> void:
+	for j in range(count):
+		var m:=MeshInstance3D.new()
+		var s:=SphereMesh.new()
+		s.radius=.06+randf()*.10
+		s.height=s.radius*2
+		m.mesh=s
+		var mat:=StandardMaterial3D.new()
+		mat.albedo_color=color
+		mat.emission_enabled=true
+		mat.emission=color
+		mat.emission_energy_multiplier=3
+		m.material_override=mat
+		m.position=origin
+		add_child(m)
+		effects.append({"node":m,"vel":Vector3(randf_range(-8,8),randf_range(-2,9),randf_range(-8,8)),"life":randf_range(.25,.8)})
+
+func _fighter_update(f: Fighter,dt:float,is_player:bool)->void:
+	f.cooldown=maxf(0,f.cooldown-dt)
+	f.special_cd=maxf(0,f.special_cd-dt)
+	f.ultimate_cd=maxf(0,f.ultimate_cd-dt)
+	f.attack_timer=maxf(0,f.attack_timer-dt)
+	f.stun=maxf(0,f.stun-dt)
+	f.combo_timer-=dt
+	if f.combo_timer<0:f.combo=0
+	var target:=opponent if is_player else player
+	var delta:=target.position-f.position
+	var dir:=delta.normalized()
+	var moving:=false
+	f.guarding=false
+	if is_player and match_running:
+		var input:=Vector2(float(Input.is_key_pressed(KEY_D))-float(Input.is_key_pressed(KEY_A)),float(Input.is_key_pressed(KEY_S))-float(Input.is_key_pressed(KEY_W)))
+		if input.length()>1:input=input.normalized()
+		var fwd:=Vector3(-camera.global_transform.basis.z.x,0,-camera.global_transform.basis.z.z).normalized()
+		var right:=Vector3(camera.global_transform.basis.x.x,0,camera.global_transform.basis.x.z).normalized()
+		var movement:=fwd*-input.y+right*input.x
+		if f.stun<=0 and f.dash_time<=0:
+			f.velocity.x=movement.x*9
+			f.velocity.z=movement.z*9
+		moving=movement.length()>.05
+		f.guarding=Input.is_key_pressed(KEY_I) and f.stun<=0
+		if Input.is_key_pressed(KEY_SPACE) and f.position.y<.05 and f.stun<=0:
+			f.jump_speed=10.5
+	elif match_running and f.stun<=0:
+		if delta.length()>4 and f.dash_time<=0:
+			f.velocity.x=dir.x*5.2
+			f.velocity.z=dir.z*5.2
+			moving=true
+		elif f.dash_time<=0:
+			f.velocity.x=0
+			f.velocity.z=0
+		if f.cooldown<=0:
+			var roll:=randf()
+			if delta.length()<4.3 and roll<.075: _attack(f,target,1 if randf()<.4 else 0)
+			elif delta.length()<9 and roll<.014:_attack(f,target,2)
+			elif f.meter>=65 and roll<.013:_attack(f,target,3)
+	if f.stun>0:
+		f.velocity.x=move_toward(f.velocity.x,0,dt*16)
+		f.velocity.z=move_toward(f.velocity.z,0,dt*16)
+	if f.dash_time>0:
+		f.dash_time=maxf(0,f.dash_time-dt)
+	elif f.stun>0:
+		pass
+	f.jump_speed-=25*dt
+	f.position+=Vector3(f.velocity.x,f.jump_speed,f.velocity.z)*dt
+	if f.position.y<0:
+		f.position.y=0
+		f.jump_speed=0
+	f.position.x=clampf(f.position.x,-ARENA_SIZE+1,ARENA_SIZE-1)
+	f.position.z=clampf(f.position.z,-ARENA_SIZE+1,ARENA_SIZE-1)
+	if locked or not is_player:
+		var angle:=atan2(-dir.x,-dir.z)
+		f.rotation.y=lerp_angle(f.rotation.y,angle,minf(1,dt*12))
+	var phase:=game_time*13
+	var walk_scale:=1.0 if moving and f.position.y<.1 else .15
+	if f.limbs.size()>=6:
+		f.limbs[0].rotation.x=sin(phase)*.52*walk_scale-f.attack_timer*.8
+		f.limbs[3].rotation.x=-sin(phase)*.52*walk_scale-f.attack_timer*.8
+		f.limbs[1].rotation.x=-sin(phase)*.7*walk_scale
+		f.limbs[4].rotation.x=sin(phase)*.7*walk_scale
+		f.limbs[2].rotation.z=sin(phase*.5)*.08
+		f.limbs[5].rotation.z=-sin(phase*.5)*.08
+	f.visual.rotation.z=sin(phase*.5)*.02 if moving else 0.0
+	f.visual.position.y=sin(phase)*.05*walk_scale
+	f.visual.scale=Vector3.ONE*(1.0+.05*sin(f.attack_timer*12)) if f.attack_timer>0 else Vector3.ONE
+
+func _process(dt:float)->void:
+	game_time+=dt
+	if is_instance_valid(player) and is_instance_valid(opponent):
+		_fighter_update(player,dt,true)
+		_fighter_update(opponent,dt,false)
+		var focus:=player.position+Vector3(0,2.1,0)
+		var away: Vector3
+		if locked:
+			away=(player.position-opponent.position).normalized()
+			away=(away+Vector3(-.55,0,.8)).normalized()
+		else:
+			away=Vector3(0,0,1)
+		var destination:=focus+away*10+Vector3(0,4,0)
+		camera.position=camera.position.lerp(destination,minf(1,dt*5))
+		if screen_shake>0:camera.position+=Vector3(randf_range(-1,1),randf_range(-1,1),randf_range(-1,1))*screen_shake*.4
+		camera.look_at(focus.lerp(opponent.position+Vector3(0,1.5,0),.16))
+		ui.text="MIKU / TETO ARENA  |  %s: %d HP  [ULT %d%%]   VS   %s: %d HP\nJ LIGHT  K HEAVY  L SPECIAL  U ULTIMATE  SHIFT DASH  SPACE JUMP  I GUARD  TAB LOCK  ESC MENU" % ["TETO" if player.teto else "MIKU",int(player.hp),int(player.meter),"MIKU" if player.teto else "TETO",int(opponent.hp)]
+		if match_running and message.text!="" and player.attack_timer<=0 and opponent.attack_timer<=0:message.text=""
+	screen_shake=maxf(0,screen_shake-dt*2)
+	for i in range(effects.size()-1,-1,-1):
+		var e=effects[i]
+		e.life-=dt
+		e.node.position+=e.vel*dt
+		e.vel.y-=14*dt
+		e.node.scale=Vector3.ONE*maxf(.02,e.life*1.8)
+		if e.life<=0:
+			e.node.queue_free()
+			effects.remove_at(i)
