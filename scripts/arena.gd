@@ -58,6 +58,19 @@ class Fighter:
 			m.emission_energy_multiplier = 2.0
 		return m
 
+	func sculpt(parent: Node3D, material: Material, rings: Array, sides: int = 32) -> MeshInstance3D:
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for j in range(rings.size()-1):
+			for i in range(sides):
+				for corner in [Vector2i(j,i),Vector2i(j+1,i),Vector2i(j+1,i+1),Vector2i(j,i),Vector2i(j+1,i+1),Vector2i(j,i+1)]:
+					var r: Vector4 = rings[corner.x]
+					var a := TAU*float(corner.y)/float(sides)
+					st.set_uv(Vector2(float(corner.y)/sides,float(corner.x)/(rings.size()-1)))
+					st.add_vertex(Vector3(cos(a)*r.y,r.x,sin(a)*r.z+r.w))
+		st.generate_normals()
+		return create_mesh(st.commit(),material,parent,Vector3.ZERO,Vector3.ONE)
+
 	func build(is_teto: bool) -> void:
 		teto = is_teto
 		visual = Node3D.new()
@@ -68,15 +81,25 @@ class Fighter:
 		var accent := mat(Color("ffcc53") if teto else Color("32ecf4"), true)
 		var dark := mat(Color("171e33"))
 		var white := mat(Color("e9f0f7"))
-		create_mesh(CapsuleMesh.new(), body_material, visual, Vector3(0,1.65,0), Vector3(.58,.78,.36))
-		create_mesh(SphereMesh.new(), skin, visual, Vector3(0,2.62,0), Vector3(.39,.46,.37))
+		sculpt(visual,body_material,[Vector4(1.12,.29,.19,0),Vector4(1.35,.26,.17,0),Vector4(1.55,.23,.16,0),Vector4(1.78,.34,.23,-.03),Vector4(1.98,.39,.19,0),Vector4(2.12,.16,.13,0)])
+		create_mesh(CapsuleMesh.new(),skin,visual,Vector3(0,2.23,0),Vector3(.13,.23,.13))
+		sculpt(visual,skin,[Vector4(2.32,.03,.06,-.06),Vector4(2.39,.19,.19,-.04),Vector4(2.50,.30,.29,0),Vector4(2.66,.35,.32,0),Vector4(2.83,.33,.31,0),Vector4(2.97,.20,.20,0),Vector4(3.02,.01,.01,0)],48)
 		create_mesh(CylinderMesh.new(), dark, visual, Vector3(0,1.25,0), Vector3(.43,.13,.43))
-		create_mesh(BoxMesh.new(), accent, visual, Vector3(0,1.74,-.36), Vector3(.56,.11,.05))
+		var tie := create_mesh(BoxMesh.new(),accent,visual,Vector3(0,1.76,-.245),Vector3(.12,.48,.035))
+		tie.rotation.z=.06
+		for side in [-1.0,1.0]:
+			var collar := create_mesh(BoxMesh.new(),white,visual,Vector3(side*.12,2.04,-.16),Vector3(.22,.09,.08))
+			collar.rotation.z=side*.4
 		var skirt := CylinderMesh.new()
 		skirt.top_radius = .31
 		skirt.bottom_radius = .68
 		skirt.height = .45
-		create_mesh(skirt, body_material, visual, Vector3(0,1.08,0), Vector3.ONE)
+		create_mesh(skirt, dark, visual, Vector3(0,1.08,0), Vector3.ONE)
+		for k in range(24):
+			var a := TAU*k/24.0
+			var pleat := create_mesh(BoxMesh.new(),body_material,visual,Vector3(cos(a)*.49,1.07,sin(a)*.49),Vector3(.10,.43,.045))
+			pleat.rotation.y=PI/2-a
+			pleat.rotation.x=.22
 		for side in [-1.0,1.0]:
 			var arm := Node3D.new()
 			arm.position = Vector3(.43*side,2.08,0)
@@ -94,14 +117,31 @@ class Fighter:
 			pony.position = Vector3(.37*side,2.77,.06)
 			visual.add_child(pony)
 			if teto:
-				for j in range(3):
-					create_mesh(CylinderMesh.new(), hair_material, pony, Vector3(.11*side,-.18-j*.22,0), Vector3(.19,.27,.19))
+				for j in range(70):
+					var a := float(j)*.27
+					var radius := .23*(1.0-float(j)/95.0)
+					create_mesh(SphereMesh.new(),hair_material,pony,Vector3(.16*side+cos(a)*radius,-float(j)*.015,sin(a)*radius),Vector3(.13,.12,.13))
 			else:
-				create_mesh(CapsuleMesh.new(), hair_material, pony, Vector3(.12*side,-.46,0), Vector3(.24,.73,.24))
+				for j in range(7):
+					var strand := create_mesh(CapsuleMesh.new(),hair_material,pony,Vector3(.14*side+float(j-3)*.055,-.91-float(j%3)*.10,.10+float(j%2)*.08),Vector3(.12,1.02,.13))
+					strand.rotation.z=side*(.10+float(j)*.035)
 			limbs.append(pony)
 		create_mesh(SphereMesh.new(), hair_material, visual, Vector3(0,2.87,.02), Vector3(.41,.24,.4))
 		for x in [-.15,.15]:
-			create_mesh(SphereMesh.new(), dark, visual, Vector3(x,2.62,-.348), Vector3(.055,.09,.025))
+			create_mesh(SphereMesh.new(),white,visual,Vector3(x,2.65,-.305),Vector3(.115,.095,.045))
+			create_mesh(SphereMesh.new(),hair_material,visual,Vector3(x,2.65,-.348),Vector3(.065,.083,.025))
+			create_mesh(SphereMesh.new(),dark,visual,Vector3(x,2.65,-.372),Vector3(.033,.054,.012))
+			create_mesh(SphereMesh.new(),white,visual,Vector3(x-.018,2.68,-.384),Vector3(.019,.022,.009))
+			var brow := create_mesh(BoxMesh.new(),hair_material,visual,Vector3(x,2.77,-.30),Vector3(.14,.025,.035))
+			brow.rotation.z=x*.7
+		create_mesh(SphereMesh.new(),skin,visual,Vector3(0,2.56,-.30),Vector3(.045,.055,.06))
+		create_mesh(SphereMesh.new(),mat(Color("b96373")),visual,Vector3(0,2.46,-.245),Vector3(.07,.018,.025))
+		for j in range(9):
+			var bang := create_mesh(CapsuleMesh.new(),hair_material,visual,Vector3(float(j-4)*.068,2.84-float(j%3)*.035,-.27),Vector3(.095,.23,.09))
+			bang.rotation.z=-.24+float(j)*.06
+		for side in [-1.0,1.0]:
+			create_mesh(BoxMesh.new(),dark,visual,Vector3(side*.35,2.67,.02),Vector3(.10,.23,.20))
+			create_mesh(BoxMesh.new(),accent,visual,Vector3(side*.405,2.67,.02),Vector3(.025,.15,.13))
 		var ring := TorusMesh.new()
 		ring.inner_radius = .65
 		ring.outer_radius = .73
@@ -300,7 +340,10 @@ func _attack(f: Fighter, victim: Fighter, typ: int) -> void:
 		message.text="CRIMSON OVERDRIVE!" if f.teto else "INFINITE SYMPHONY!"
 	var color:=Color("ff5379") if f.teto else Color("29f5ef")
 	if typ==2:
-		_burst(f.position+Vector3(0,1.2,0),color,18)
+		_burst(f.position+Vector3(0,1.2,0),color,32)
+		for n in range(9):
+			var point := f.position.lerp(victim.position,float(n)/9.0)+Vector3(0,1.5,0)
+			_burst(point,color,5)
 	if typ==3:
 		_burst(victim.position+Vector3(0,1.2,0),color,50)
 		screen_shake=.6
@@ -424,7 +467,7 @@ func _process(dt:float)->void:
 			away=(away+Vector3(-.55,0,.8)).normalized()
 		else:
 			away=Vector3(0,0,1)
-		var destination:=focus+away*10+Vector3(0,4,0)
+		var destination:=focus+away*6.5+Vector3(0,2.5,0)
 		camera.position=camera.position.lerp(destination,minf(1,dt*5))
 		if screen_shake>0:camera.position+=Vector3(randf_range(-1,1),randf_range(-1,1),randf_range(-1,1))*screen_shake*.4
 		camera.look_at(focus.lerp(opponent.position+Vector3(0,1.5,0),.16))
